@@ -47,18 +47,18 @@ window.WMS_CONFIG = {
   // ผังคลังจริง: แถวชั้นวาง A–Q (ตัวอักษรสีม่วงในแผนผัง; ตัดแถว R, S, T ออกแล้ว) แต่ละแถวมีจำนวนช่อง (bays) ตามตัวเลขสีแดง ช่องละ 3 ชั้น
   // รหัสตำแหน่ง = [แถว]-[ช่อง 2 หลัก]-[ชั้น]  เช่น H-03-2
   // zones = การจัดกลุ่มแท็บในหน้าแผนที่ตามตำแหน่งจริงในคลัง
-  // abc = class ที่แถวนั้นเหมาะรองรับ (A = ขายเร็ว → ใกล้ประตู IN) — ประเมินจากตำแหน่งในแผนผัง ปรับได้
+  // abc = class ของแถว ตามสีโซนในแผนผังจริง: เขียว = A (ขายเร็ว/ออกบ่อย: I A B C K J) · เหลือง = B (ปานกลาง: D L E F G) · น้ำเงิน = C (ขายช้า: M N O P H Q) — ปรับได้
   zones: [
     { id: "L", name: "ฝั่งซ้าย", rows: [
-      { id: "A", bays: 6, abc: "C" }, { id: "B", bays: 5, abc: "C" }, { id: "C", bays: 5, abc: "C" },
-      { id: "D", bays: 5, abc: "B" }, { id: "E", bays: 5, abc: "B" }, { id: "F", bays: 5, abc: "A" },
-      { id: "G", bays: 5, abc: "A" }, { id: "H", bays: 5, abc: "A" } ] },
+      { id: "A", bays: 6, abc: "A" }, { id: "B", bays: 5, abc: "A" }, { id: "C", bays: 5, abc: "A" },
+      { id: "D", bays: 5, abc: "B" }, { id: "E", bays: 5, abc: "B" }, { id: "F", bays: 5, abc: "B" },
+      { id: "G", bays: 5, abc: "B" }, { id: "H", bays: 5, abc: "C" } ] },
     { id: "M", name: "กลางคลัง", rows: [
-      { id: "I", bays: 10, abc: "C" }, { id: "J", bays: 8, abc: "B" }, { id: "K", bays: 8, abc: "B" },
-      { id: "L", bays: 11, abc: "B" }, { id: "M", bays: 11, abc: "A" }, { id: "N", bays: 11, abc: "A" },
-      { id: "O", bays: 11, abc: "A" }, { id: "P", bays: 11, abc: "A" } ] },
+      { id: "I", bays: 10, abc: "A" }, { id: "J", bays: 8, abc: "A" }, { id: "K", bays: 8, abc: "A" },
+      { id: "L", bays: 11, abc: "B" }, { id: "M", bays: 11, abc: "C" }, { id: "N", bays: 11, abc: "C" },
+      { id: "O", bays: 11, abc: "C" }, { id: "P", bays: 11, abc: "C" } ] },
     { id: "R", name: "ฝั่งขวา", rows: [
-      { id: "Q", bays: 6, abc: "B" } ] }   // ตัดแถว R, S, T ออกจากระบบแล้ว
+      { id: "Q", bays: 6, abc: "C" } ] }   // ตัดแถว R, S, T ออกจากระบบแล้ว
   ],
 
   // แถวเรียงจากใกล้ประตู IN ที่สุด → ไกลสุด (ใช้เรียงลำดับตอนแนะนำตำแหน่งภายใน class เดียวกัน)
