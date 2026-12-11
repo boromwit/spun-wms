@@ -42,7 +42,11 @@ WMS.pages.receive = (function (W) {
   function restore(d) {
     restoring = true;
     try {
-      const set = (s, v) => { if (v != null) el.querySelector(s).value = v; };
+      const set = (s, v) => {
+        const f = el.querySelector(s);
+        if (v == null || (f.tagName === 'SELECT' && ![...f.options].some((o) => o.value === v))) return; // ค่าเก่าที่ไม่มีในตัวเลือกแล้ว (เช่น เดือนแบบตัวเลข) → ใช้ค่าเริ่มต้น
+        f.value = v;
+      };
       const L = d.lot || {};
       set('#lot-p', L.p); set('#lot-m', L.m); set('#lot-r', L.r); set('#lot-n', L.n); set('#lot-s', L.s); set('#lot-f', L.f);
       set('#do', d.doNo); set('#cust', d.cust);
@@ -293,7 +297,7 @@ WMS.pages.receive = (function (W) {
     } else addRow();
   }
 
-  // ประกอบรหัส lot → null ถ้ากรอกไม่ครบ   B: B-9SR01 · L: L-3LD12 · 3G: 3G-4821
+  // ประกอบรหัส lot → null ถ้ากรอกไม่ครบ   B: B-ISR01 · L: L-CLD12 · 3G: 3G-4821 (เดือน A=ม.ค. … L=ธ.ค.)
   const val = (s) => el.querySelector(s).value;
   // เลขรัน: ตัวเลขล้วนเติม 0 ข้างหน้าให้ครบหลัก (1 → 01) ถ้ามีตัวอักษรใช้ตามที่พิมพ์ (A1, 1A)
   const padRun = (v) => (/^\d+$/.test(v) ? v.padStart(WMS_CONFIG.lot.runDigits, '0') : v);
