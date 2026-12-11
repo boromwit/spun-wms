@@ -5,25 +5,55 @@ WMS.pages.history = (function (W) {
   let el, filter = 'all';
   const SHOW = 200;
 
-  const filtered = (state) => state.tx.filter((t) => filter === 'all' || t.type === filter);
+  // มุมมอง "ตาม D/O" ใช้รายการจ่ายออก (CSV ก็ส่งออกรายการจ่ายออก)
+  const filtered = (state) => state.tx.filter((t) => filter === 'all' || t.type === (filter === 'do' ? 'out' : filter));
+
+  const txRow = (t) => `
+        <div class="tx ${t.type}">
+          <div class="tx-ic" aria-hidden="true">${t.type === 'in' ? W.icon.arrowIn : W.icon.arrowOut}</div>
+          <div class="tx-main">
+            <div class="tx-top"><b>${W.h(t.lot)}</b><span class="tx-type">${t.type === 'in' ? 'รับเข้า' : 'จ่ายออก'}${t.undo ? ' (ยกเลิกหยิบ)' : ''}</span>${t.doNo ? `<span class="chip">D/O ${W.h(t.doNo)}</span>` : ''}</div>
+            <div class="tx-sub">${W.h(t.color)} · ${t.pallets > 1 ? W.palletLabel(t) + ' · รวม ' : ''}${W.fmtQty(t.qty)} ${W.unit} · <span class="loc">${W.h(t.loc)}</span>${t.by ? ` · <span class="by">${W.h(W.auth.short(t.by))}</span>` : ''}</div>
+          </div>
+          <time class="tx-time">${W.fmtTime(t.ts)}</time>
+        </div>`;
+
+  // D/O ไหนเบิกอะไรออกไปบ้าง: ดูรายการล่าสุดของแต่ละพาเรท ถ้าเป็นจ่ายออกค่อยนับ (ถ้าถูกยกเลิกการหยิบแล้วจะไม่นับ)
+  function groupByDo(state) {
+    const seen = new Set(), groups = new Map();
+    state.tx.forEach((t) => {   // state.tx เรียงใหม่→เก่า
+      if (seen.has(t.stockId)) return;
+      seen.add(t.stockId);
+      if (t.type !== 'out') return;
+      const k = t.doNo || '';
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(t);
+    });
+    return [...groups.entries()];
+  }
+
+  function doGroupsHtml(state) {
+    const groups = groupByDo(state);
+    if (!groups.length) return '<p class="empty">ยังไม่มีรายการเบิก</p>';
+    return groups.map(([doNo, items]) => `<article class="card lot-card">
+        <div class="lot-head">
+          <div><div class="lot-code">${doNo ? 'D/O ' + W.h(doNo) : 'ไม่ระบุ D/O'}</div>
+            <div class="lot-do"><span class="chip">เบิกล่าสุด ${W.fmtTime(items[0].ts)}</span></div></div>
+          <div class="lot-sum"><b>${items.length}</b><span>พาเรท</span></div>
+        </div>
+        <div class="tx-list">${items.map(txRow).join('')}</div>
+      </article>`).join('');
+  }
 
   function render(state) {
     if (!state.ready) { el.innerHTML = '<p class="empty">กำลังโหลดข้อมูล…</p>'; return; }
     const list = filtered(state);
-    const chips = [['all', 'ทั้งหมด'], ['in', 'รับเข้า'], ['out', 'จ่ายออก']].map(([k, l]) =>
+    const chips = [['all', 'ทั้งหมด'], ['in', 'รับเข้า'], ['out', 'จ่ายออก'], ['do', 'ตาม D/O']].map(([k, l]) =>
       `<button class="chip-btn ${filter === k ? 'on' : ''}" data-f="${k}" aria-pressed="${filter === k}">${l}</button>`).join('');
     el.innerHTML = `<div class="hist-bar"><div class="chips">${chips}</div>
         <button class="btn ghost sm" data-act="csv" ${list.length ? '' : 'disabled'}>${W.icon.download} CSV</button></div>
-      <p class="muted count">${list.length} รายการ${list.length > SHOW ? ` · แสดง ${SHOW} ล่าสุด (CSV ได้ครบทั้งหมด)` : ''}</p>
-      <div class="tx-list">${list.slice(0, SHOW).map((t) => `
-        <div class="tx ${t.type}">
-          <div class="tx-ic" aria-hidden="true">${t.type === 'in' ? W.icon.arrowIn : W.icon.arrowOut}</div>
-          <div class="tx-main">
-            <div class="tx-top"><b>${W.h(t.lot)}</b><span class="tx-type">${t.type === 'in' ? 'รับเข้า' : 'จ่ายออก'}${t.undo ? ' (ยกเลิกหยิบ)' : ''}</span></div>
-            <div class="tx-sub">${W.h(t.color)} · ${t.pallets > 1 ? W.palletLabel(t) + ' · รวม ' : ''}${W.fmtQty(t.qty)} ${W.unit} · <span class="loc">${W.h(t.loc)}</span>${t.by ? ` · <span class="by">${W.h(W.auth.short(t.by))}</span>` : ''}</div>
-          </div>
-          <time class="tx-time">${W.fmtTime(t.ts)}</time>
-        </div>`).join('') || '<p class="empty">ยังไม่มีรายการ</p>'}</div>`;
+      <p class="muted count">${filter === 'do' ? (() => { const g = groupByDo(state); return `${g.length} D/O · เบิกแล้ว ${g.reduce((n, [, i]) => n + i.length, 0)} พาเรท`; })() : `${list.length} รายการ`}${filter !== 'do' && list.length > SHOW ? ` · แสดง ${SHOW} ล่าสุด (CSV ได้ครบทั้งหมด)` : ''}</p>
+      ${filter === 'do' ? doGroupsHtml(state) : `<div class="tx-list">${list.slice(0, SHOW).map(txRow).join('') || '<p class="empty">ยังไม่มีรายการ</p>'}</div>`}`;
   }
 
   function exportCsv() {

@@ -1,9 +1,9 @@
 // Data layer — Firestore ตรงจาก JS (หรือโหมดทดลองด้วย localStorage ถ้ายังไม่ตั้งค่า Firebase)
 //
 // Collections
-//   stock/{id}  { lot, doNo, color, qty, loc, status:'stored'|'picked', photo?, receivedAt, pickedAt?, entryId?, pallet?, pallets? }
+//   stock/{id}  { lot, color, qty, loc, status:'stored'|'picked', photo?, receivedAt, pickedAt?, pickDo? (เลข D/O ที่ใช้เบิกตอนหยิบ), doNo? (ข้อมูลเก่า: D/O ตอนรับเข้า), entryId?, pallet?, pallets? }
 //   slots/{loc} { stockId, lot, color, qty, entryId?, pallet?, pallets? }   ← 1 ช่อง = 1 doc; มีอยู่ = ช่องเต็ม (ใช้กันบันทึกทับช่องเดียวกัน)
-//   tx/{id}     { type:'in'|'out', stockId, lot, doNo, color, qty, loc, ts, note?, undo?, entryId?, pallet?, pallets? }
+//   tx/{id}     { type:'in'|'out', stockId, lot, doNo (type out = D/O ที่เบิก), color, qty, loc, ts, note?, undo?, entryId?, pallet?, pallets? }
 //   เพิ่มเติม (ถ้ามี): size = 'small'|'large' · form = 'fold'|'roll' (เฉพาะล็อก 3G) — ไม่อยู่ในรหัส lot · customer = ชื่อลูกค้า (ข้อความ ไม่บังคับ)
 //   1 พาเรท = 1 ช่อง = 1 stock doc  (pallet = ลำดับพาเรท, pallets = จำนวนพาเรททั้งหมดของสีนั้น; qty = จำนวนม้วนทั้งรายการ ไว้ดูอย่างเดียว)
 window.WMS = window.WMS || {};
@@ -78,7 +78,7 @@ window.WMS = window.WMS || {};
     );
 
     return {
-      async receive({ lot, doNo, entries }) {
+      async receive({ lot, entries }) {
         const now = Date.now(), by = who();
         await fs.runTransaction(async (t) => {
           const refs = entries.map((e) => col('slots').doc(e.loc));
@@ -86,14 +86,14 @@ window.WMS = window.WMS || {};
           snaps.forEach((s, i) => { if (s.exists) throw new Error('SLOT_TAKEN:' + entries[i].loc); });
           entries.forEach((e, i) => {
             const sRef = col('stock').doc();
-            const base = { lot, doNo, color: e.color, qty: e.qty, loc: e.loc, ...xinfo(e) };
+            const base = { lot, color: e.color, qty: e.qty, loc: e.loc, ...xinfo(e) };
             t.set(sRef, { ...base, status: 'stored', receivedAt: now, receivedBy: by, ...(e.photo ? { photo: e.photo } : {}) });
             t.set(refs[i], { stockId: sRef.id, lot, color: e.color, qty: e.qty, ...xinfo(e) });
             t.set(col('tx').doc(), { ...base, type: 'in', stockId: sRef.id, ts: now, by });
           });
         });
       },
-      async pick(id) {
+      async pick(id, doNo) {
         const by = who();
         await fs.runTransaction(async (t) => {
           const sRef = col('stock').doc(id);
@@ -102,9 +102,9 @@ window.WMS = window.WMS || {};
           const d = s.data();
           if (d.status !== 'stored') throw new Error('ALREADY_PICKED');
           const now = Date.now();
-          t.update(sRef, { status: 'picked', pickedAt: now, pickedBy: by });
+          t.update(sRef, { status: 'picked', pickedAt: now, pickedBy: by, pickDo: doNo || '' });
           t.delete(col('slots').doc(d.loc));
-          t.set(col('tx').doc(), { type: 'out', stockId: id, lot: d.lot, doNo: d.doNo || '', color: d.color, qty: d.qty, loc: d.loc, ts: now, by, ...xinfo(d) });
+          t.set(col('tx').doc(), { type: 'out', stockId: id, lot: d.lot, doNo: doNo || '', color: d.color, qty: d.qty, loc: d.loc, ts: now, by, ...xinfo(d) });
         });
       },
       // ลบรายการที่หยิบแล้วออกจากหน้าค้นหา (ประวัติใน tx ยังอยู่) — ลบเฉพาะ status = picked
@@ -126,9 +126,9 @@ window.WMS = window.WMS || {};
           const sl = await t.get(slotRef);
           if (sl.exists) throw new Error('SLOT_TAKEN:' + d.loc);
           const now = Date.now();
-          t.update(sRef, { status: 'stored', pickedAt: firebase.firestore.FieldValue.delete(), pickedBy: firebase.firestore.FieldValue.delete() });
+          t.update(sRef, { status: 'stored', pickedAt: firebase.firestore.FieldValue.delete(), pickedBy: firebase.firestore.FieldValue.delete(), pickDo: firebase.firestore.FieldValue.delete() });
           t.set(slotRef, { stockId: id, lot: d.lot, color: d.color, qty: d.qty, ...xinfo(d) });
-          t.set(col('tx').doc(), { type: 'in', undo: true, note: 'ยกเลิกการหยิบ', stockId: id, lot: d.lot, doNo: d.doNo || '', color: d.color, qty: d.qty, loc: d.loc, ts: now, by, ...xinfo(d) });
+          t.set(col('tx').doc(), { type: 'in', undo: true, note: 'ยกเลิกการหยิบ', stockId: id, lot: d.lot, doNo: d.pickDo || '', color: d.color, qty: d.qty, loc: d.loc, ts: now, by, ...xinfo(d) });
         });
       }
     };
@@ -176,7 +176,7 @@ window.WMS = window.WMS || {};
       ].forEach(([lot, doNo, color, qty, loc, ago, picked]) => {
         const id = uid();
         const base = { lot, doNo, color, qty, loc };
-        db.stock.push({ id, ...base, status: picked == null ? 'stored' : 'picked', receivedAt: now - ago * D, ...(picked != null ? { pickedAt: now - picked * D } : {}) });
+        db.stock.push({ id, ...base, status: picked == null ? 'stored' : 'picked', receivedAt: now - ago * D, ...(picked != null ? { pickedAt: now - picked * D, pickDo: doNo } : {}) });
         db.tx.push({ id: uid(), ...base, type: 'in', stockId: id, ts: now - ago * D });
         if (picked == null) db.slots[loc] = { stockId: id, lot, color, qty };
         else db.tx.push({ id: uid(), ...base, type: 'out', stockId: id, ts: now - picked * D });
@@ -203,28 +203,28 @@ window.WMS = window.WMS || {};
     // จำลองความหน่วงเล็กน้อยให้เหมือนใช้งานจริง
     const wait = () => new Promise((r) => setTimeout(r, 120));
     return {
-      async receive({ lot, doNo, entries }) {
+      async receive({ lot, entries }) {
         await wait();
         entries.forEach((e) => { if (db.slots[e.loc]) throw new Error('SLOT_TAKEN:' + e.loc); });
         const now = Date.now();
         entries.forEach((e) => {
           const id = uid();
-          const base = { lot, doNo, color: e.color, qty: e.qty, loc: e.loc, ...xinfo(e) };
+          const base = { lot, color: e.color, qty: e.qty, loc: e.loc, ...xinfo(e) };
           db.stock.push({ id, ...base, status: 'stored', receivedAt: now, ...(e.photo ? { photo: e.photo } : {}) });
           db.slots[e.loc] = { stockId: id, lot, color: e.color, qty: e.qty, ...xinfo(e) };
           db.tx.push({ id: uid(), ...base, type: 'in', stockId: id, ts: now, by: who() });
         });
         save(); publish();
       },
-      async pick(id) {
+      async pick(id, doNo) {
         await wait();
         const s = db.stock.find((x) => x.id === id);
         if (!s) throw new Error('NOT_FOUND');
         if (s.status !== 'stored') throw new Error('ALREADY_PICKED');
         const now = Date.now();
-        s.status = 'picked'; s.pickedAt = now;
+        s.status = 'picked'; s.pickedAt = now; s.pickDo = doNo || '';
         delete db.slots[s.loc];
-        db.tx.push({ id: uid(), type: 'out', stockId: id, lot: s.lot, doNo: s.doNo || '', color: s.color, qty: s.qty, loc: s.loc, ts: now, by: who(), ...xinfo(s) });
+        db.tx.push({ id: uid(), type: 'out', stockId: id, lot: s.lot, doNo: doNo || '', color: s.color, qty: s.qty, loc: s.loc, ts: now, by: who(), ...xinfo(s) });
         save(); publish();
       },
       async removePicked(ids) {
@@ -237,9 +237,9 @@ window.WMS = window.WMS || {};
         const s = db.stock.find((x) => x.id === id);
         if (!s) throw new Error('NOT_FOUND');
         if (db.slots[s.loc]) throw new Error('SLOT_TAKEN:' + s.loc);
-        s.status = 'stored'; delete s.pickedAt;
+        const pd = s.pickDo; s.status = 'stored'; delete s.pickedAt; delete s.pickDo;
         db.slots[s.loc] = { stockId: id, lot: s.lot, color: s.color, qty: s.qty, ...xinfo(s) };
-        db.tx.push({ id: uid(), type: 'in', undo: true, note: 'ยกเลิกการหยิบ', stockId: id, lot: s.lot, doNo: s.doNo || '', color: s.color, qty: s.qty, loc: s.loc, ts: Date.now(), by: who(), ...xinfo(s) });
+        db.tx.push({ id: uid(), type: 'in', undo: true, note: 'ยกเลิกการหยิบ', stockId: id, lot: s.lot, doNo: pd || '', color: s.color, qty: s.qty, loc: s.loc, ts: Date.now(), by: who(), ...xinfo(s) });
         save(); publish();
       }
     };
@@ -250,7 +250,7 @@ window.WMS = window.WMS || {};
     state,
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); },
     receive: (p) => backend.receive(p),
-    pick: (id) => backend.pick(id),
+    pick: (id, doNo) => backend.pick(id, doNo),
     undoPick: (id) => backend.undoPick(id),
     removePicked: (ids) => backend.removePicked(ids)
   };

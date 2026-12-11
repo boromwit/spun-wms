@@ -2,7 +2,7 @@
 window.WMS = window.WMS || {};
 WMS.pages = WMS.pages || {};
 WMS.pages.search = (function (W) {
-  let el, input, results, query = '';
+  let el, input, results, query = '', lastDo = '';
 
   const norm = (s) => String(s || '').trim().toUpperCase();
 
@@ -10,7 +10,7 @@ WMS.pages.search = (function (W) {
     const byLot = {};
     state.stock.forEach((s) => { (byLot[s.lot] = byLot[s.lot] || []).push(s); });
     let lots = Object.keys(byLot);
-    if (q) lots = lots.filter((l) => l.includes(q) || byLot[l].some((s) => (s.doNo || '').includes(q) || (s.customer || '').toUpperCase().includes(q)));
+    if (q) lots = lots.filter((l) => l.includes(q) || byLot[l].some((s) => (s.doNo || '').includes(q) || (s.pickDo || '').toUpperCase().includes(q) || (s.customer || '').toUpperCase().includes(q)));
     const latest = (l) => Math.max(...byLot[l].map((s) => s.receivedAt || 0));
     lots.sort((a, b) => latest(b) - latest(a));
     return { lots, byLot };
@@ -29,7 +29,7 @@ WMS.pages.search = (function (W) {
   }
 
   function cardHtml(lot, items) {
-    const dos = [...new Set(items.map((s) => s.doNo).filter(Boolean))];
+    const dos = [...new Set(items.flatMap((s) => [s.doNo, s.pickDo]).filter(Boolean))];
     const stored = items.filter((s) => s.status === 'stored');
     const pickedN = items.length - stored.length;
     const custNames = [...new Set(items.map((s) => s.customer).filter(Boolean))];
@@ -42,7 +42,7 @@ WMS.pages.search = (function (W) {
     return `<article class="card lot-card">
       <div class="lot-head">
         <div><div class="lot-code">${W.h(lot)}</div>${custLine}
-          <div class="lot-do">${dos.length ? dos.map((d) => `<span class="chip">D/O ${W.h(d)}</span>`).join('') : '<span class="muted">ไม่มี D/O</span>'}${tags}${age}</div></div>
+          <div class="lot-do">${dos.length ? dos.map((d) => `<span class="chip">D/O ${W.h(d)}</span>`).join('') : '<span class="muted">ยังไม่มี D/O เบิก</span>'}${tags}${age}</div></div>
         <div class="lot-sum"><b>${stored.length}</b><span>พาเรท คงเหลือ</span></div>
       </div>
       <div class="lot-progress">หยิบแล้ว ${pickedN}/${items.length} พาเรท
@@ -74,18 +74,27 @@ WMS.pages.search = (function (W) {
       ? (s.status === 'picked' && s.pickedAt ? ['เก็บอยู่นาน (จนถึงหยิบ)', W.ageHtml(s.receivedAt, s.pickedAt)] : ['เก็บมาแล้ว', W.ageHtml(s.receivedAt)])
       : null;
     const info = W.kv([
-      ['Lot', W.h(s.lot)], s.doNo ? ['D/O', W.h(s.doNo)] : null, s.customer ? ['ลูกค้า', `<span class="cust-big">${W.h(s.customer)}</span>`] : null,
+      ['Lot', W.h(s.lot)], s.doNo ? ['D/O (รับเข้า)', W.h(s.doNo)] : null, s.pickDo ? ['D/O ที่เบิก', `<b>${W.h(s.pickDo)}</b>`] : null, s.customer ? ['ลูกค้า', `<span class="cust-big">${W.h(s.customer)}</span>`] : null,
       ['สี', W.h(s.color)], s.size ? ['ขนาดผ้า', W.h(W.sizeLabel(s.size))] : null, s.form ? ['ผ้าพับ/ผ้าม้วน', W.h(W.formLabel(s.form))] : null, s.pallets > 1 ? ['พาเรท', `${s.pallet} จาก ${s.pallets}`] : null,
       ['จำนวน', `${W.fmtQty(s.qty)} ${W.unit}${s.pallets > 1 ? ' (รวมทุกพาเรทของสีนี้)' : ''}`],
       ['ตำแหน่ง', `<b>${W.h(s.loc)}</b><br><small class="muted">${W.h(W.locLabel(s.loc))}</small>`],
       ageRow
     ]) + photo;
     if (s.status === 'stored') {
-      W.sheet({
-        title: 'ยืนยันว่าหยิบแล้ว?', body: info,
+      // ต้องใส่เลข D/O ที่ใช้เบิก (เติมค่าล่าสุดที่ใช้ให้ เผื่อเบิกหลายพาเรทใน D/O เดียวกัน)
+      const field = `<label class="field" style="margin-top:12px">เลข D/O ที่เบิก <em>*</em>
+        <input id="pick-do" class="in" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" placeholder="เช่น DO-5503" value="${W.h(lastDo)}"></label>`;
+      const sh = W.sheet({
+        title: 'ยืนยันว่าหยิบแล้ว?', body: info + field,
         actions: [
           { label: 'ยังไม่หยิบ', kind: 'ghost' },
-          { label: 'ยืนยัน หยิบแล้ว', kind: 'primary', onClick: async () => { await W.db.pick(id); W.toast('บันทึกจ่ายออก ' + s.loc, 'ok'); } }
+          { label: 'ยืนยัน หยิบแล้ว', kind: 'primary', onClick: async () => {
+            const inp = sh.el.querySelector('#pick-do'), doNo = inp.value.trim().toUpperCase();
+            if (!doNo) { W.toast('กรุณากรอกเลข D/O ที่เบิก', 'error'); inp.focus(); return false; }
+            await W.db.pick(id, doNo);
+            lastDo = doNo;
+            W.toast('บันทึกจ่ายออก ' + s.loc + ' · D/O ' + doNo, 'ok');
+          } }
         ]
       });
     } else {
