@@ -6,6 +6,59 @@ WMS.pages.receive = (function (W) {
   const MAXP = WMS_CONFIG.maxPallets || 30;
   const MAX_LOT = 39; // กฎ Firestore: รหัส lot ต้องยาวไม่เกิน 39 ตัวอักษร (ช่องเลขรัน/เลขที่พิมพ์ได้ไม่จำกัด แต่รหัสรวมต้องไม่เกินนี้)
 
+  // ---------- เก็บฟอร์มที่กรอกค้างไว้ (เปลี่ยนหน้าไปดูแผนที่แล้วกลับมา ข้อมูลไม่หาย) ----------
+  // เก็บในตัวแปร (เร็ว ใช้ตอนสลับหน้า) + localStorage (กันรีเฟรช/ปิดแท็บ) — ล้างเมื่อบันทึกรับเข้าสำเร็จ กดล้างเอง หรือออกจากระบบ
+  const DRAFT_KEY = 'wms_receive_draft_v1';
+  let draft = null, restoring = false, pt;
+  try { draft = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch (e) { draft = null; }
+
+  function persist() {
+    clearTimeout(pt);
+    pt = setTimeout(() => {
+      try {
+        if (draft) localStorage.setItem(DRAFT_KEY, JSON.stringify(draft)); else localStorage.removeItem(DRAFT_KEY);
+      } catch (e) {
+        // พื้นที่เต็ม (รูปใหญ่) → เก็บแบบไม่มีรูป
+        try { localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...draft, rows: draft.rows.map((r) => ({ ...r, photo: null })) })); } catch (e2) { /* ไม่รองรับ → ข้าม */ }
+      }
+    }, 300);
+  }
+  function clearDraft() { draft = null; persist(); }
+  W.auth.onChange((s) => { if (!s.user) clearDraft(); }); // ออกจากระบบ → ไม่ทิ้งข้อมูลให้คนถัดไป
+
+  function snapshot() {
+    if (restoring || !el || !el.querySelector('#rows')) return;
+    const d = {
+      lot: { p: val('#lot-p'), m: val('#lot-m'), r: val('#lot-r'), n: val('#lot-n'), s: val('#lot-s'), f: val('#lot-f') },
+      doNo: val('#do'), cust: val('#cust'),
+      rows: rows.map((r) => ({ color: r.color, qty: r.qty, photo: r.photo, zone: r.pickerZone, slots: r.slots.map((s) => ({ loc: s.manual ? s.loc : null, manual: s.manual })) }))
+    };
+    const dirty = d.lot.p || d.lot.r || d.lot.n || d.lot.s || d.doNo || d.cust || d.rows.length > 1 ||
+      d.rows.some((r) => r.color || r.qty || r.photo || r.slots.length > 1 || r.slots.some((s) => s.manual));
+    draft = dirty ? d : null;
+    persist();
+  }
+
+  function restore(d) {
+    restoring = true;
+    try {
+      const set = (s, v) => { if (v != null) el.querySelector(s).value = v; };
+      const L = d.lot || {};
+      set('#lot-p', L.p); set('#lot-m', L.m); set('#lot-r', L.r); set('#lot-n', L.n); set('#lot-s', L.s); set('#lot-f', L.f);
+      set('#do', d.doNo); set('#cust', d.cust);
+      syncLot();
+      (d.rows || []).forEach((x) => {
+        const r = newRow();
+        r.color = x.color || ''; r.qty = x.qty || ''; r.photo = x.photo || null;
+        if (x.zone) r.pickerZone = x.zone;
+        r.slots = (x.slots && x.slots.length ? x.slots : [{ loc: null, manual: false }])
+          .map((s) => ({ loc: s.manual && s.loc ? s.loc : null, manual: !!(s.manual && s.loc) }));
+        rows.push(r);
+        el.querySelector('#rows').appendChild(rowNode(r));
+      });
+    } finally { restoring = false; }
+  }
+
   const newRow = () => ({
     id: nextId++, color: '', qty: '', photo: null, cls: null, node: null,
     slots: [{ loc: null, manual: false }],   // 1 พาเรท = 1 ช่อง
@@ -98,7 +151,7 @@ WMS.pages.receive = (function (W) {
     box.textContent = `รวมต้องใช้ ${total} ช่อง · ว่างทั้งคลัง ${free} ช่อง`;
   }
 
-  const refreshLocs = () => { assignLocs(); rows.forEach(renderLoc); updateNeed(); };
+  const refreshLocs = () => { assignLocs(); rows.forEach(renderLoc); updateNeed(); snapshot(); };
 
   function setPallets(row, n) {
     while (row.slots.length < n) row.slots.push({ loc: null, manual: false });
@@ -126,7 +179,7 @@ WMS.pages.receive = (function (W) {
       <div class="loc-box"></div>`;
     row.node = n;
     const color = n.querySelector('.color'), qty = n.querySelector('.qty'), pal = n.querySelector('.pallets');
-    color.value = row.color; qty.value = row.qty;
+    color.value = row.color; qty.value = row.qty; pal.value = row.slots.length;
     let t;
     color.addEventListener('input', () => { row.color = color.value; clearTimeout(t); t = setTimeout(refreshLocs, 250); refreshTitles(); });
     color.addEventListener('change', () => { row.color = color.value; refreshLocs(); });
@@ -141,10 +194,10 @@ WMS.pages.receive = (function (W) {
     n.querySelector('.photo-in').addEventListener('change', async (e) => {
       const f = e.target.files[0];
       if (!f) return;
-      try { row.photo = await compress(f); showPhoto(); } catch (err) { W.toast(W.errMsg(err), 'error'); }
+      try { row.photo = await compress(f); showPhoto(); snapshot(); } catch (err) { W.toast(W.errMsg(err), 'error'); }
       e.target.value = '';
     });
-    n.querySelector('.thumb-x').addEventListener('click', () => { row.photo = null; showPhoto(); });
+    n.querySelector('.thumb-x').addEventListener('click', () => { row.photo = null; showPhoto(); snapshot(); });
     n.querySelector('.rm').addEventListener('click', () => {
       if (rows.length === 1) return W.toast('ต้องมีอย่างน้อย 1 สี');
       rows = rows.filter((r) => r !== row);
@@ -181,8 +234,11 @@ WMS.pages.receive = (function (W) {
     return r;
   }
 
-  function build() {
+  function build(useDraft) {
     rows = [];
+    // มีข้อมูลค้างอยู่ → งดบันทึกทับตอนสร้างฟอร์มเปล่า (syncLot/refreshLocs ตอนสร้างจะเรียก snapshot) จนกว่าจะกู้คืนเสร็จ
+    const saved = useDraft && draft && draft.rows && draft.rows.length ? draft : null;
+    restoring = !!saved;
     const L = WMS_CONFIG.lot, F = WMS_CONFIG.fabric, m0 = new Date().getMonth();
     el.innerHTML = `<section class="card">
         <div class="field-title">รหัส lot <em>*</em></div>
@@ -213,7 +269,8 @@ WMS.pages.receive = (function (W) {
       <div id="rows"></div>
       <button type="button" id="add" class="btn ghost block">${W.icon.plus} เพิ่มสี</button>
       <p id="need" class="need" aria-live="polite"></p>
-      <button type="button" id="save" class="btn primary block big">บันทึกรับเข้า</button>`;
+      <button type="button" id="save" class="btn primary block big">บันทึกรับเข้า</button>
+      <button type="button" id="clear" class="btn link block">ล้างข้อมูลที่กรอก</button>`;
     const run = el.querySelector('#lot-r');
     run.addEventListener('input', () => { run.value = run.value.toUpperCase().replace(/[^A-Z0-9]/g, ''); updateLotPreview(); });
     run.addEventListener('blur', () => { run.value = padRun(run.value); updateLotPreview(); });
@@ -225,8 +282,15 @@ WMS.pages.receive = (function (W) {
     syncLot();
     el.querySelector('#add').addEventListener('click', addRow);
     el.querySelector('#save').addEventListener('click', save);
+    el.querySelector('#clear').addEventListener('click', () => W.sheet({
+      title: 'ล้างข้อมูลที่กรอก?', body: '<p class="sheet-sub">ข้อมูลที่กรอกไว้ในหน้านี้ทั้งหมดจะหายไป</p>',
+      actions: [{ label: 'ยกเลิก', kind: 'ghost' }, { label: 'ล้าง', kind: 'danger', onClick: () => { clearDraft(); build(false); window.scrollTo(0, 0); } }]
+    }));
     updateColorList();
-    addRow();
+    if (saved) {
+      restore(saved); updateColorList(); refreshTitles(); refreshLocs();
+      W.toast('กู้คืนข้อมูลที่กรอกค้างไว้', 'ok');
+    } else addRow();
   }
 
   // ประกอบรหัส lot → null ถ้ากรอกไม่ครบ   B: B-9SR01 · L: L-3LD12 · 3G: 3G-4821
@@ -308,7 +372,7 @@ WMS.pages.receive = (function (W) {
           entries.map((e) => `<div class="put"><span class="put-loc">${e.loc}</span><span>${W.h(e.color)} · ${e.pallets > 1 ? `พาเรท ${e.pallet}/${e.pallets}` : `${W.fmtQty(e.qty)} ${W.unit}`}</span></div>`).join('') + '</div>',
         actions: [{ label: 'เรียบร้อย', kind: 'primary' }]
       });
-      build();
+      clearDraft(); build(false);
       window.scrollTo(0, 0);
     } catch (e) {
       W.toast(W.errMsg(e), 'error');
@@ -319,7 +383,11 @@ WMS.pages.receive = (function (W) {
 
   return {
     title: 'บันทึกรับเข้า',
-    mount(container) { el = container; state = W.db.state; build(); },
+    mount(container) {
+      el = container; state = W.db.state;
+      el.addEventListener('input', snapshot); el.addEventListener('change', snapshot);
+      build(true);
+    },
     update(s) { state = s; if (el && el.querySelector('#rows')) { updateColorList(); refreshLocs(); } }
   };
 })(window.WMS);
