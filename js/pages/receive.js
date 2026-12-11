@@ -1,9 +1,8 @@
-// หน้า 2: บันทึกรับเข้า — รูป, lot, หลายสี, จำนวนพาเรท (1 พาเรท = 1 ช่อง), ตำแหน่งแนะนำตาม ABC (เปลี่ยนได้)
+// หน้า 2: บันทึกรับเข้า — รูป, lot, พาเรท (1 การ์ด = 1 พาเรท = 1 ช่อง, 1 พาเรทมีได้หลายสี), ตำแหน่งแนะนำตาม ABC (เปลี่ยนได้)
 window.WMS = window.WMS || {};
 WMS.pages = WMS.pages || {};
 WMS.pages.receive = (function (W) {
   let el, rows = [], nextId = 1, state = W.db.state;
-  const MAXP = WMS_CONFIG.maxPallets || 30;
   const MAX_LOT = 39; // กฎ Firestore: รหัส lot ต้องยาวไม่เกิน 39 ตัวอักษร (ช่องเลขรัน/เลขที่พิมพ์ได้ไม่จำกัด แต่รหัสรวมต้องไม่เกินนี้)
 
   // ---------- เก็บฟอร์มที่กรอกค้างไว้ (เปลี่ยนหน้าไปดูแผนที่แล้วกลับมา ข้อมูลไม่หาย) ----------
@@ -56,7 +55,7 @@ WMS.pages.receive = (function (W) {
         r.color = x.color || ''; r.qty = x.qty || ''; r.photo = x.photo || null;
         r.more = (x.more || []).map((m) => ({ color: m.color || '', qty: m.qty || '' }));
         if (x.zone) r.pickerZone = x.zone;
-        r.slots = (x.slots && x.slots.length ? x.slots : [{ loc: null, manual: false }])
+        r.slots = (x.slots && x.slots.length ? x.slots.slice(0, 1) : [{ loc: null, manual: false }])   // 1 การ์ด = 1 พาเรท = 1 ช่อง (ข้อมูลค้างจากรุ่นเก่าที่มีหลายพาเรทต่อสี เก็บเฉพาะพาเรทแรก)
           .map((s) => ({ loc: s.manual && s.loc ? s.loc : null, manual: !!(s.manual && s.loc) }));
         rows.push(r);
         el.querySelector('#rows').appendChild(rowNode(r));
@@ -141,7 +140,7 @@ WMS.pages.receive = (function (W) {
     const items = row.slots.map((s, i) => {
       const l = s.loc && W.locMap[s.loc];
       return `<div class="pal ${l ? '' : 'bad'}">
-        <div class="pal-n">พาเรท ${i + 1}${need > 1 ? '/' + need : ''}</div>
+        <div class="pal-n">ช่อง</div>
         <div class="pal-main">${l
           ? `<span class="opt-code">${l.code}</span><span class="opt-meta">${W.h(W.locLabel(l.code))}</span>`
           : '<span class="opt-meta">ไม่มีช่องว่าง</span>'}</div>
@@ -166,22 +165,12 @@ WMS.pages.receive = (function (W) {
 
   const refreshLocs = () => { assignLocs(); rows.forEach(renderLoc); updateNeed(); snapshot(); };
 
-  function setPallets(row, n) {
-    while (row.slots.length < n) row.slots.push({ loc: null, manual: false });
-    while (row.slots.length > n) row.slots.pop();
-    if (row.pickerIdx >= n) row.pickerIdx = -1;
-    refreshTitles(); refreshLocs();
-  }
-
   function rowNode(row) {
     const n = document.createElement('section');
     n.className = 'card row';
     n.innerHTML = `<div class="row-head"><b class="row-title"></b>
-        <button type="button" class="icon-btn rm" aria-label="ลบสีนี้">${W.icon.trash}</button></div>
-      <div class="grid2">
-        <label class="field">สี<input class="in color" list="color-list" placeholder="เช่น ดำ, น้ำเงิน" autocomplete="off"></label>
-        <label class="field">จำนวนพาเรท<input class="in pallets" type="number" inputmode="numeric" min="1" max="${MAXP}" step="1" value="1"></label>
-      </div>
+        <button type="button" class="icon-btn rm" aria-label="ลบพาเรทนี้">${W.icon.trash}</button></div>
+      <label class="field">สี<input class="in color" list="color-list" placeholder="เช่น ดำ, น้ำเงิน" autocomplete="off"></label>
       <label class="field" style="margin-top:10px"><span class="qty-label">จำนวนทั้งหมด (${W.unit})</span> <small>— ดูข้อมูลอย่างเดียว ไม่ใช้คำนวณช่อง</small>
         <input class="in qty" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></label>
       <div class="more-colors"></div>
@@ -194,17 +183,12 @@ WMS.pages.receive = (function (W) {
       </div>
       <div class="loc-box"></div>`;
     row.node = n;
-    const color = n.querySelector('.color'), qty = n.querySelector('.qty'), pal = n.querySelector('.pallets');
-    color.value = row.color; qty.value = row.qty; pal.value = row.slots.length;
+    const color = n.querySelector('.color'), qty = n.querySelector('.qty');
+    color.value = row.color; qty.value = row.qty;
     let t;
     color.addEventListener('input', () => { row.color = color.value; clearTimeout(t); t = setTimeout(refreshLocs, 250); refreshTitles(); });
     color.addEventListener('change', () => { row.color = color.value; refreshLocs(); });
     qty.addEventListener('input', () => { row.qty = qty.value; refreshTitles(); });
-    pal.addEventListener('input', () => {
-      const v = parseInt(pal.value, 10);
-      if (v >= 1) setPallets(row, Math.min(v, MAXP));
-    });
-    pal.addEventListener('change', () => { pal.value = row.slots.length; });
     const wrap = n.querySelector('.thumb-wrap'), thumb = n.querySelector('.thumb');
     const showPhoto = () => { wrap.hidden = !row.photo; if (row.photo) thumb.src = row.photo; };
     n.querySelector('.photo-in').addEventListener('change', async (e) => {
@@ -215,7 +199,7 @@ WMS.pages.receive = (function (W) {
     });
     n.querySelector('.thumb-x').addEventListener('click', () => { row.photo = null; showPhoto(); snapshot(); });
     n.querySelector('.rm').addEventListener('click', () => {
-      if (rows.length === 1) return W.toast('ต้องมีอย่างน้อย 1 สี');
+      if (rows.length === 1) return W.toast('ต้องมีอย่างน้อย 1 พาเรท');
       rows = rows.filter((r) => r !== row);
       n.remove(); refreshTitles(); refreshLocs();
     });
@@ -261,10 +245,9 @@ WMS.pages.receive = (function (W) {
 
   function refreshTitles() {
     rows.forEach((r, i) => {
-      const n = r.slots.length;
-      // มีสีเดียว → ไม่ต้องแสดง "สีที่ 1" (แสดงเลขลำดับเมื่อมีหลายสีเท่านั้น)
-      const rest = [rowLines(r).map((l) => l.color.trim()).filter(Boolean).join(' + '), n > 1 ? `${n} พาเรท` : ''].filter(Boolean).join(' · ');
-      r.node.querySelector('.row-title').textContent = [rows.length > 1 ? `สีที่ ${i + 1}` : '', rest].filter(Boolean).join(' — ');
+      // มีพาเรทเดียว → ไม่ต้องแสดง "พาเรทที่ 1" (แสดงเลขลำดับเมื่อมีหลายพาเรทเท่านั้น)
+      const rest = rowLines(r).map((l) => l.color.trim()).filter(Boolean).join(' + ');
+      r.node.querySelector('.row-title').textContent = [rows.length > 1 ? `พาเรทที่ ${i + 1}` : '', rest].filter(Boolean).join(' — ');
       r.node.querySelector('.rm').style.visibility = rows.length > 1 ? 'visible' : 'hidden';
       // มีหลายสีบนพาเรทเดียว: ช่องแรกเป็นจำนวนของสีแรก และแสดงยอดรวมทุกสีด้านล่าง (สีเดียว = จำนวนทั้งหมดเลย)
       const multi = r.more.length > 0, total = rowLines(r).reduce((a, l) => a + (parseFloat(l.qty) || 0), 0), tn = r.node.querySelector('.row-total');
@@ -312,7 +295,7 @@ WMS.pages.receive = (function (W) {
       <datalist id="color-list"></datalist>
       <datalist id="customer-list"></datalist>
       <div id="rows"></div>
-      <button type="button" id="add" class="btn ghost block">${W.icon.plus} เพิ่มสี</button>
+      <button type="button" id="add" class="btn ghost block">${W.icon.plus} เพิ่มพาเรท</button>
       <p id="need" class="need" aria-live="polite"></p>
       <button type="button" id="save" class="btn primary block big">บันทึกรับเข้า</button>
       <button type="button" id="clear" class="btn link block">ล้างข้อมูลที่กรอก</button>`;
@@ -394,27 +377,26 @@ WMS.pages.receive = (function (W) {
     if (LP && LP.manual && !form) { W.toast('กรุณาเลือกผ้าพับหรือผ้าม้วน', 'error'); el.querySelector('#lot-f').focus(); return; }
     assignLocs();
     const entries = [], seen = new Set();
+    const entryId = 'e' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     for (let i = 0; i < rows.length; i++) {
-      const r = rows[i], n = r.slots.length, main = { color: r.color.trim(), qty: parseFloat(r.qty) };
-      if (!main.color) { W.toast(`สีที่ ${i + 1}: กรุณากรอกสี`, 'error'); r.node.querySelector('.color').focus(); return; }
-      if (!(main.qty > 0)) { W.toast(`สีที่ ${i + 1}: กรุณากรอกจำนวน`, 'error'); r.node.querySelector('.qty').focus(); return; }
+      const r = rows[i], main = { color: r.color.trim(), qty: parseFloat(r.qty) };
+      if (!main.color) { W.toast(`พาเรทที่ ${i + 1}: กรุณากรอกสี`, 'error'); r.node.querySelector('.color').focus(); return; }
+      if (!(main.qty > 0)) { W.toast(`พาเรทที่ ${i + 1}: กรุณากรอกจำนวน`, 'error'); r.node.querySelector('.qty').focus(); return; }
       // สีที่เพิ่มบนพาเรทเดียวกัน: แถวที่ว่างทั้งแถวข้ามไป ที่เหลือต้องมีทั้งสีและจำนวน
       const lines = [main], mfs = r.node.querySelectorAll('.more-line');
       for (let j = 0; j < r.more.length; j++) {
         const c = r.more[j].color.trim(), q = parseFloat(r.more[j].qty);
         if (!c && !String(r.more[j].qty).trim()) continue;
-        if (!c) { W.toast(`สีที่ ${i + 1}: กรุณากรอกชื่อสีที่เพิ่มบนพาเรท`, 'error'); mfs[j].querySelector('.m-color').focus(); return; }
-        if (!(q > 0)) { W.toast(`สีที่ ${i + 1}: กรุณากรอกจำนวนของสี ${c}`, 'error'); mfs[j].querySelector('.m-qty').focus(); return; }
+        if (!c) { W.toast(`พาเรทที่ ${i + 1}: กรุณากรอกชื่อสีที่เพิ่มบนพาเรท`, 'error'); mfs[j].querySelector('.m-color').focus(); return; }
+        if (!(q > 0)) { W.toast(`พาเรทที่ ${i + 1}: กรุณากรอกจำนวนของสี ${c}`, 'error'); mfs[j].querySelector('.m-qty').focus(); return; }
         lines.push({ color: c, qty: q });
       }
       const qty = lines.reduce((a, l) => a + l.qty, 0), colorName = lines.map((l) => l.color).join(' / ');
-      if (r.slots.some((s) => !s.loc || seen.has(s.loc))) { W.toast(`สีที่ ${i + 1}: ช่องว่างไม่พอสำหรับ ${n} พาเรท`, 'error'); refreshLocs(); return; }
-      // 1 พาเรท = 1 ช่อง = 1 รายการ (จำนวนม้วนเก็บไว้ดูอย่างเดียว) รูปเก็บที่พาเรทแรกพาเรทเดียว
-      const entryId = 'e' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 6);
-      r.slots.forEach((s, k) => {
-        seen.add(s.loc);
-        entries.push({ color: colorName, qty, ...(lines.length > 1 ? { colors: lines } : {}), loc: s.loc, photo: k === 0 ? r.photo : null, entryId, pallet: k + 1, pallets: n, size, ...(form ? { form } : {}), ...(customer ? { customer } : {}) });
-      });
+      const s = r.slots[0];
+      if (!s || !s.loc || seen.has(s.loc)) { W.toast(`พาเรทที่ ${i + 1}: ไม่มีช่องว่าง`, 'error'); refreshLocs(); return; }
+      // 1 การ์ด = 1 พาเรท = 1 ช่อง = 1 รายการ (จำนวนม้วนเก็บไว้ดูอย่างเดียว) พาเรทที่ N จากทั้งหมด M ของการรับเข้าครั้งนี้
+      seen.add(s.loc);
+      entries.push({ color: colorName, qty, ...(lines.length > 1 ? { colors: lines } : {}), loc: s.loc, photo: r.photo, entryId, pallet: i + 1, pallets: rows.length, size, ...(form ? { form } : {}), ...(customer ? { customer } : {}) });
     }
     const btn = el.querySelector('#save');
     btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
@@ -423,7 +405,7 @@ WMS.pages.receive = (function (W) {
       W.sheet({
         title: 'บันทึกรับเข้าแล้ว', sub: `Lot ${lot}` + (customer ? ` · ${customer}` : '') + ` · ${entries.length} พาเรท`,
         body: '<p class="sheet-sub">นำแต่ละพาเรทไปวางที่ตำแหน่งต่อไปนี้</p><div class="put-list">' +
-          entries.map((e) => `<div class="put"><span class="put-loc">${e.loc}</span><span>${W.h(e.color)} · ${e.pallets > 1 ? `พาเรท ${e.pallet}/${e.pallets}` : `${W.fmtQty(e.qty)} ${W.unit}`}</span></div>`).join('') + '</div>',
+          entries.map((e) => `<div class="put"><span class="put-loc">${e.loc}</span><span>${e.pallets > 1 ? `พาเรทที่ ${e.pallet} · ` : ''}${W.h(e.color)} · ${W.fmtQty(e.qty)} ${W.unit}</span></div>`).join('') + '</div>',
         actions: [{ label: 'เรียบร้อย', kind: 'primary' }]
       });
       clearDraft(); build(false);

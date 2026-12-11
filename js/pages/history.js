@@ -13,7 +13,7 @@ WMS.pages.history = (function (W) {
           <div class="tx-ic" aria-hidden="true">${t.type === 'in' ? W.icon.arrowIn : W.icon.arrowOut}</div>
           <div class="tx-main">
             <div class="tx-top"><b>${W.h(t.lot)}</b><span class="tx-type">${t.type === 'in' ? 'รับเข้า' : 'จ่ายออก'}${t.undo ? ' (ยกเลิกหยิบ)' : ''}</span>${t.doNo ? `<span class="chip">D/O ${W.h(t.doNo)}</span>` : ''}</div>
-            <div class="tx-sub">${W.h(t.color)} · ${t.pallets > 1 ? W.palletLabel(t) + ' · รวม ' : ''}${W.fmtQty(t.qty)} ${W.unit} · <span class="loc">${W.h(t.loc)}</span>${t.by ? ` · <span class="by">${W.h(W.auth.short(t.by))}</span>` : ''}</div>
+            <div class="tx-sub">${W.h(t.color)} · ${t.pallets > 1 ? W.palletLabel(t) + ' · ' : ''}${W.fmtQty(t.qty)} ${W.unit} · <span class="loc">${W.h(t.loc)}</span>${t.by ? ` · <span class="by">${W.h(W.auth.short(t.by))}</span>` : ''}</div>
           </div>
           <time class="tx-time">${W.fmtTime(t.ts)}</time>
         </div>`;
