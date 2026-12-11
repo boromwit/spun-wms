@@ -31,10 +31,10 @@ WMS.pages.receive = (function (W) {
     const d = {
       lot: { p: val('#lot-p'), m: val('#lot-m'), r: val('#lot-r'), n: val('#lot-n'), s: val('#lot-s'), f: val('#lot-f') },
       cust: val('#cust'),
-      rows: rows.map((r) => ({ color: r.color, qty: r.qty, photo: r.photo, zone: r.pickerZone, slots: r.slots.map((s) => ({ loc: s.manual ? s.loc : null, manual: s.manual })) }))
+      rows: rows.map((r) => ({ color: r.color, qty: r.qty, more: r.more.map((m) => ({ color: m.color, qty: m.qty })), photo: r.photo, zone: r.pickerZone, slots: r.slots.map((s) => ({ loc: s.manual ? s.loc : null, manual: s.manual })) }))
     };
     const dirty = d.lot.p || d.lot.r || d.lot.n || d.lot.s || d.cust || d.rows.length > 1 ||
-      d.rows.some((r) => r.color || r.qty || r.photo || r.slots.length > 1 || r.slots.some((s) => s.manual));
+      d.rows.some((r) => r.color || r.qty || r.photo || r.more.length || r.slots.length > 1 || r.slots.some((s) => s.manual));
     draft = dirty ? d : null;
     persist();
   }
@@ -54,6 +54,7 @@ WMS.pages.receive = (function (W) {
       (d.rows || []).forEach((x) => {
         const r = newRow();
         r.color = x.color || ''; r.qty = x.qty || ''; r.photo = x.photo || null;
+        r.more = (x.more || []).map((m) => ({ color: m.color || '', qty: m.qty || '' }));
         if (x.zone) r.pickerZone = x.zone;
         r.slots = (x.slots && x.slots.length ? x.slots : [{ loc: null, manual: false }])
           .map((s) => ({ loc: s.manual && s.loc ? s.loc : null, manual: !!(s.manual && s.loc) }));
@@ -64,7 +65,7 @@ WMS.pages.receive = (function (W) {
   }
 
   const newRow = () => ({
-    id: nextId++, color: '', qty: '', photo: null, cls: null, node: null,
+    id: nextId++, color: '', qty: '', more: [], photo: null, cls: null, node: null,
     slots: [{ loc: null, manual: false }],   // 1 พาเรท = 1 ช่อง
     pickerIdx: -1, pickerZone: WMS_CONFIG.zones[0].id
   });
@@ -88,7 +89,15 @@ WMS.pages.receive = (function (W) {
   }
 
   // ข้อมูลที่ใช้หา "ชนิดของผ้า" สำหรับ ABC: ล็อก/ขนาด/ผ้าพับ-ม้วน ของทั้ง lot + สีของแถวนี้
-  const abcCtx = (r) => ({ lock: val('#lot-p'), size: val('#lot-s'), form: val('#lot-f'), color: r.color });
+  // สีทั้งหมดบนพาเรท (สีแรก + สีที่เพิ่มบนพาเรทเดียวกัน)
+  const rowLines = (r) => [{ color: r.color, qty: r.qty }, ...r.more];
+  // ABC: พาเรทที่มีมากกว่า 1 สี นับเป็นผ้าสีเสมอ (แม้มีสีขาวผสมอยู่) ผ้าขาวคือพาเรทที่มีสีเดียวและเป็นสีขาวเท่านั้น
+  function abcColor(r) {
+    // พิมพ์หลายสีในช่องเดียวก็นับ (คั่นด้วยเว้นวรรค , / + & หรือ "และ") เช่น "ดำ ขาว" = 2 สี
+    const names = [...new Set(rowLines(r).flatMap((l) => l.color.toLowerCase().split(/[\s,;/+&]+|และ/)).map((n) => n.trim()).filter(Boolean))];
+    return names.length > 1 ? 'หลายสี' : (names[0] || '');
+  }
+  const abcCtx = (r) => ({ lock: val('#lot-p'), size: val('#lot-s'), form: val('#lot-f'), color: abcColor(r) });
 
   // จัดช่องให้ทุกพาเรทของทุกสี: ช่องที่พนักงานเลือกเองจองไว้ก่อน ที่เหลือใช้ช่องแนะนำตาม ABC เรียงลำดับ ไม่ซ้ำกัน
   function assignLocs() {
@@ -173,8 +182,11 @@ WMS.pages.receive = (function (W) {
         <label class="field">สี<input class="in color" list="color-list" placeholder="เช่น ดำ, น้ำเงิน" autocomplete="off"></label>
         <label class="field">จำนวนพาเรท<input class="in pallets" type="number" inputmode="numeric" min="1" max="${MAXP}" step="1" value="1"></label>
       </div>
-      <label class="field" style="margin-top:10px">จำนวน (${W.unit}) <small>— ดูข้อมูลอย่างเดียว ไม่ใช้คำนวณช่อง</small>
+      <label class="field" style="margin-top:10px"><span class="qty-label">จำนวนทั้งหมด (${W.unit})</span> <small>— ดูข้อมูลอย่างเดียว ไม่ใช้คำนวณช่อง</small>
         <input class="in qty" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></label>
+      <div class="more-colors"></div>
+      <p class="row-total" hidden></p>
+      <button type="button" class="btn ghost sm add-more">${W.icon.plus} เพิ่มสีบนพาเรทเดียวกัน <small>(ไม่เพิ่มช่อง)</small></button>
       <div class="photo-row">
         <label class="btn ghost photo-btn">${W.icon.camera}<span>ถ่ายรูปม้วนผ้า</span>
           <input class="photo-in" type="file" accept="image/*" capture="environment" hidden></label>
@@ -187,7 +199,7 @@ WMS.pages.receive = (function (W) {
     let t;
     color.addEventListener('input', () => { row.color = color.value; clearTimeout(t); t = setTimeout(refreshLocs, 250); refreshTitles(); });
     color.addEventListener('change', () => { row.color = color.value; refreshLocs(); });
-    qty.addEventListener('input', () => { row.qty = qty.value; });
+    qty.addEventListener('input', () => { row.qty = qty.value; refreshTitles(); });
     pal.addEventListener('input', () => {
       const v = parseInt(pal.value, 10);
       if (v >= 1) setPallets(row, Math.min(v, MAXP));
@@ -216,17 +228,49 @@ WMS.pages.receive = (function (W) {
       else if (b.dataset.zone) { row.pickerZone = b.dataset.zone; renderLoc(row); }
       else if (b.dataset.loc) { if (slot) { slot.loc = b.dataset.loc; slot.manual = true; } row.pickerIdx = -1; refreshLocs(); }
     });
+    n.querySelector('.add-more').addEventListener('click', () => {
+      row.more.push({ color: '', qty: '' });
+      renderMore(row); refreshTitles(); refreshLocs();
+      const f = row.node.querySelectorAll('.m-color'); f[f.length - 1].focus();
+    });
+    renderMore(row);
     showPhoto();
     return n;
+  }
+
+  // สีเพิ่มเติมบนพาเรทเดียวกัน (หลายสีในพาเรทเดียว ใช้ช่องเท่าเดิม)
+  function renderMore(row) {
+    const box = row.node.querySelector('.more-colors');
+    box.replaceChildren();
+    row.more.forEach((m, i) => {
+      const line = document.createElement('div');
+      line.className = 'more-line';
+      line.innerHTML = `<input class="in m-color" list="color-list" placeholder="สีที่ ${i + 2} บนพาเรทนี้" autocomplete="off" aria-label="สีเพิ่มเติม">
+        <input class="in m-qty" type="number" inputmode="decimal" min="0" step="any" placeholder="จำนวน" aria-label="จำนวนของสีนี้">
+        <button type="button" class="icon-btn m-rm" aria-label="ลบสีนี้">${W.icon.trash}</button>`;
+      const c = line.querySelector('.m-color'), q = line.querySelector('.m-qty');
+      c.value = m.color; q.value = m.qty;
+      let t;
+      c.addEventListener('input', () => { m.color = c.value; clearTimeout(t); t = setTimeout(refreshLocs, 250); refreshTitles(); });
+      c.addEventListener('change', () => { m.color = c.value; refreshLocs(); });
+      q.addEventListener('input', () => { m.qty = q.value; refreshTitles(); });
+      line.querySelector('.m-rm').addEventListener('click', () => { row.more.splice(i, 1); renderMore(row); refreshTitles(); refreshLocs(); });
+      box.appendChild(line);
+    });
   }
 
   function refreshTitles() {
     rows.forEach((r, i) => {
       const n = r.slots.length;
       // มีสีเดียว → ไม่ต้องแสดง "สีที่ 1" (แสดงเลขลำดับเมื่อมีหลายสีเท่านั้น)
-      const rest = [r.color.trim(), n > 1 ? `${n} พาเรท` : ''].filter(Boolean).join(' · ');
+      const rest = [rowLines(r).map((l) => l.color.trim()).filter(Boolean).join(' + '), n > 1 ? `${n} พาเรท` : ''].filter(Boolean).join(' · ');
       r.node.querySelector('.row-title').textContent = [rows.length > 1 ? `สีที่ ${i + 1}` : '', rest].filter(Boolean).join(' — ');
       r.node.querySelector('.rm').style.visibility = rows.length > 1 ? 'visible' : 'hidden';
+      // มีหลายสีบนพาเรทเดียว: ช่องแรกเป็นจำนวนของสีแรก และแสดงยอดรวมทุกสีด้านล่าง (สีเดียว = จำนวนทั้งหมดเลย)
+      const multi = r.more.length > 0, total = rowLines(r).reduce((a, l) => a + (parseFloat(l.qty) || 0), 0), tn = r.node.querySelector('.row-total');
+      r.node.querySelector('.qty-label').textContent = multi ? `จำนวน (${W.unit}) — สีแรก` : `จำนวนทั้งหมด (${W.unit})`;
+      tn.hidden = !(multi && total > 0);
+      tn.textContent = `จำนวนทั้งหมด ${W.fmtQty(total)} ${W.unit}`;
     });
   }
 
@@ -329,7 +373,7 @@ WMS.pages.receive = (function (W) {
     const dl = el.querySelector('#color-list');
     if (!dl) return;
     const opts = (vals) => [...new Set(vals.filter(Boolean))].sort().map((c) => `<option value="${W.h(c)}">`).join('');
-    dl.innerHTML = opts(state.stock.map((s) => s.color));
+    dl.innerHTML = opts(state.stock.flatMap((s) => (s.colors ? s.colors.map((c) => c.color) : [s.color])));
     el.querySelector('#customer-list').innerHTML = opts(state.stock.map((s) => s.customer));
   }
 
@@ -351,15 +395,25 @@ WMS.pages.receive = (function (W) {
     assignLocs();
     const entries = [], seen = new Set();
     for (let i = 0; i < rows.length; i++) {
-      const r = rows[i], qty = parseFloat(r.qty), n = r.slots.length;
-      if (!r.color.trim()) { W.toast(`สีที่ ${i + 1}: กรุณากรอกสี`, 'error'); r.node.querySelector('.color').focus(); return; }
-      if (!(qty > 0)) { W.toast(`สีที่ ${i + 1}: กรุณากรอกจำนวน`, 'error'); r.node.querySelector('.qty').focus(); return; }
+      const r = rows[i], n = r.slots.length, main = { color: r.color.trim(), qty: parseFloat(r.qty) };
+      if (!main.color) { W.toast(`สีที่ ${i + 1}: กรุณากรอกสี`, 'error'); r.node.querySelector('.color').focus(); return; }
+      if (!(main.qty > 0)) { W.toast(`สีที่ ${i + 1}: กรุณากรอกจำนวน`, 'error'); r.node.querySelector('.qty').focus(); return; }
+      // สีที่เพิ่มบนพาเรทเดียวกัน: แถวที่ว่างทั้งแถวข้ามไป ที่เหลือต้องมีทั้งสีและจำนวน
+      const lines = [main], mfs = r.node.querySelectorAll('.more-line');
+      for (let j = 0; j < r.more.length; j++) {
+        const c = r.more[j].color.trim(), q = parseFloat(r.more[j].qty);
+        if (!c && !String(r.more[j].qty).trim()) continue;
+        if (!c) { W.toast(`สีที่ ${i + 1}: กรุณากรอกชื่อสีที่เพิ่มบนพาเรท`, 'error'); mfs[j].querySelector('.m-color').focus(); return; }
+        if (!(q > 0)) { W.toast(`สีที่ ${i + 1}: กรุณากรอกจำนวนของสี ${c}`, 'error'); mfs[j].querySelector('.m-qty').focus(); return; }
+        lines.push({ color: c, qty: q });
+      }
+      const qty = lines.reduce((a, l) => a + l.qty, 0), colorName = lines.map((l) => l.color).join(' / ');
       if (r.slots.some((s) => !s.loc || seen.has(s.loc))) { W.toast(`สีที่ ${i + 1}: ช่องว่างไม่พอสำหรับ ${n} พาเรท`, 'error'); refreshLocs(); return; }
       // 1 พาเรท = 1 ช่อง = 1 รายการ (จำนวนม้วนเก็บไว้ดูอย่างเดียว) รูปเก็บที่พาเรทแรกพาเรทเดียว
       const entryId = 'e' + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 6);
       r.slots.forEach((s, k) => {
         seen.add(s.loc);
-        entries.push({ color: r.color.trim(), qty, loc: s.loc, photo: k === 0 ? r.photo : null, entryId, pallet: k + 1, pallets: n, size, ...(form ? { form } : {}), ...(customer ? { customer } : {}) });
+        entries.push({ color: colorName, qty, ...(lines.length > 1 ? { colors: lines } : {}), loc: s.loc, photo: k === 0 ? r.photo : null, entryId, pallet: k + 1, pallets: n, size, ...(form ? { form } : {}), ...(customer ? { customer } : {}) });
       });
     }
     const btn = el.querySelector('#save');

@@ -321,3 +321,9 @@ select.in:disabled { opacity: .75; }
 .age { font-variant-numeric: tabular-nums; }
 .tag-age { font-size: 12px; opacity: .9; margin-top: 2px; font-variant-numeric: tabular-nums; }
 .lot-progress { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.more-colors { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.more-colors:empty { display: none; }
+.more-line { display: grid; grid-template-columns: minmax(0, 1fr) 96px auto; gap: 8px; align-items: center; }
+.add-more { margin-top: 10px; }
+.add-more small { color: var(--muted); font-weight: 400; }
+.row-total { margin: 10px 0 0; font-weight: 600; }
