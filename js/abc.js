@@ -24,7 +24,7 @@ window.WMS = window.WMS || {};
   };
 
   W.abc = {
-    table,
+    table, isWhite,
     // ctx = { lock: '3G'|'B'|'L', size: 'small'|'large', form: 'fold'|'roll', color } → id ชนิดผ้า หรือ null ถ้าข้อมูลยังไม่ครบ
     typeOf({ lock, size, form, color }) {
       if (lock === 'B') return 'low-quality';

@@ -31,6 +31,7 @@ window.WMS = window.WMS || {};
     if (o.size) r.size = o.size;
     if (o.form) r.form = o.form;
     if (o.customer) r.customer = o.customer;
+    if (o.colors) r.colors = o.colors;   // พาเรทที่มีหลายสี: [{color, qty}] (color ของรายการ = ชื่อสีต่อกัน)
     return r;
   };
 
