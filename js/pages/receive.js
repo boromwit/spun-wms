@@ -30,10 +30,10 @@ WMS.pages.receive = (function (W) {
     if (restoring || !el || !el.querySelector('#rows')) return;
     const d = {
       lot: { p: val('#lot-p'), m: val('#lot-m'), r: val('#lot-r'), n: val('#lot-n'), s: val('#lot-s'), f: val('#lot-f') },
-      doNo: val('#do'), cust: val('#cust'),
+      cust: val('#cust'),
       rows: rows.map((r) => ({ color: r.color, qty: r.qty, photo: r.photo, zone: r.pickerZone, slots: r.slots.map((s) => ({ loc: s.manual ? s.loc : null, manual: s.manual })) }))
     };
-    const dirty = d.lot.p || d.lot.r || d.lot.n || d.lot.s || d.doNo || d.cust || d.rows.length > 1 ||
+    const dirty = d.lot.p || d.lot.r || d.lot.n || d.lot.s || d.cust || d.rows.length > 1 ||
       d.rows.some((r) => r.color || r.qty || r.photo || r.slots.length > 1 || r.slots.some((s) => s.manual));
     draft = dirty ? d : null;
     persist();
@@ -49,7 +49,7 @@ WMS.pages.receive = (function (W) {
       };
       const L = d.lot || {};
       set('#lot-p', L.p); set('#lot-m', L.m); set('#lot-r', L.r); set('#lot-n', L.n); set('#lot-s', L.s); set('#lot-f', L.f);
-      set('#do', d.doNo); set('#cust', d.cust);
+      set('#cust', d.cust);
       syncLot();
       (d.rows || []).forEach((x) => {
         const r = newRow();
@@ -263,10 +263,7 @@ WMS.pages.receive = (function (W) {
             <select id="lot-f" class="in"><option value="">เลือก</option>${F.forms.map((x) => `<option value="${x.v}">${W.h(x.label)}</option>`).join('')}</select></label>
         </div>
         <div class="lot-preview" id="lot-preview" aria-live="polite"></div>
-        <div class="grid2" style="margin-top:12px">
-          <label class="field">D/O <small>(ถ้ามี)</small><input id="do" class="in" autocapitalize="characters" autocomplete="off" placeholder="เช่น DO-5503"></label>
-          <label class="field">ลูกค้า <small>(ถ้ามี)</small><input id="cust" class="in" list="customer-list" maxlength="80" autocomplete="off" placeholder="ชื่อลูกค้า"></label>
-        </div>
+        <label class="field" style="margin-top:12px">ลูกค้า <small>(ถ้ามี)</small><input id="cust" class="in" list="customer-list" maxlength="80" autocomplete="off" placeholder="ชื่อลูกค้า"></label>
       </section>
       <datalist id="color-list"></datalist>
       <datalist id="customer-list"></datalist>
@@ -338,7 +335,6 @@ WMS.pages.receive = (function (W) {
 
   async function save() {
     const lot = buildLot();
-    const doNo = el.querySelector('#do').value.trim().toUpperCase();
     const customer = el.querySelector('#cust').value.trim();
     if (!lot) {
       const P = lotPrefix();
@@ -369,9 +365,9 @@ WMS.pages.receive = (function (W) {
     const btn = el.querySelector('#save');
     btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
     try {
-      await W.db.receive({ lot, doNo, entries });
+      await W.db.receive({ lot, entries });
       W.sheet({
-        title: 'บันทึกรับเข้าแล้ว', sub: `Lot ${lot}` + (doNo ? ` · D/O ${doNo}` : '') + (customer ? ` · ${customer}` : '') + ` · ${entries.length} พาเรท`,
+        title: 'บันทึกรับเข้าแล้ว', sub: `Lot ${lot}` + (customer ? ` · ${customer}` : '') + ` · ${entries.length} พาเรท`,
         body: '<p class="sheet-sub">นำแต่ละพาเรทไปวางที่ตำแหน่งต่อไปนี้</p><div class="put-list">' +
           entries.map((e) => `<div class="put"><span class="put-loc">${e.loc}</span><span>${W.h(e.color)} · ${e.pallets > 1 ? `พาเรท ${e.pallet}/${e.pallets}` : `${W.fmtQty(e.qty)} ${W.unit}`}</span></div>`).join('') + '</div>',
         actions: [{ label: 'เรียบร้อย', kind: 'primary' }]
