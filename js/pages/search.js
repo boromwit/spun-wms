@@ -76,7 +76,7 @@ WMS.pages.search = (function (W) {
     const info = W.kv([
       ['Lot', W.h(s.lot)], s.doNo ? ['D/O (รับเข้า)', W.h(s.doNo)] : null, s.pickDo ? ['D/O ที่เบิก', `<b>${W.h(s.pickDo)}</b>`] : null, s.customer ? ['ลูกค้า', `<span class="cust-big">${W.h(s.customer)}</span>`] : null,
       ['สี', W.h(s.color)], s.colors ? ['แยกตามสี', s.colors.map((c) => `${W.h(c.color)} ${W.fmtQty(c.qty)}`).join('<br>')] : null, s.size ? ['ขนาดผ้า', W.h(W.sizeLabel(s.size))] : null, s.form ? ['ผ้าพับ/ผ้าม้วน', W.h(W.formLabel(s.form))] : null, s.pallets > 1 ? ['พาเรท', `${s.pallet} จาก ${s.pallets}`] : null,
-      ['จำนวน', `${W.fmtQty(s.qty)} ${W.unit}${s.pallets > 1 ? ' (รวมทุกพาเรทของสีนี้)' : ''}`],
+      ['จำนวน', `${W.fmtQty(s.qty)} ${W.unit}`],
       ['ตำแหน่ง', `<b>${W.h(s.loc)}</b><br><small class="muted">${W.h(W.locLabel(s.loc))}</small>`],
       ageRow
     ]) + photo;
