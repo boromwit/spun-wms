@@ -166,7 +166,9 @@ WMS.pages.receive = (function (W) {
   function refreshTitles() {
     rows.forEach((r, i) => {
       const n = r.slots.length;
-      r.node.querySelector('.row-title').textContent = `สีที่ ${i + 1}` + (r.color.trim() ? ` — ${r.color.trim()}` : '') + (n > 1 ? ` · ${n} พาเรท` : '');
+      // มีสีเดียว → ไม่ต้องแสดง "สีที่ 1" (แสดงเลขลำดับเมื่อมีหลายสีเท่านั้น)
+      const rest = [r.color.trim(), n > 1 ? `${n} พาเรท` : ''].filter(Boolean).join(' · ');
+      r.node.querySelector('.row-title').textContent = [rows.length > 1 ? `สีที่ ${i + 1}` : '', rest].filter(Boolean).join(' — ');
       r.node.querySelector('.rm').style.visibility = rows.length > 1 ? 'visible' : 'hidden';
     });
   }
